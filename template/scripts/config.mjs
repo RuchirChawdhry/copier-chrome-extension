@@ -8,14 +8,17 @@ export const surfaces = {
   sidebar: 'sidebar.html',
   settings: 'options.html',
 };
-const localAssetPath = z.string().min(1).refine(
-  (path) =>
-    !isAbsolute(path) &&
-    !/[:\\?#]/.test(path) &&
-    !path.split('/').includes('..') &&
-    !path.startsWith('/'),
-  { message: 'Expected a relative local asset path' },
-);
+const localAssetPath = z
+  .string()
+  .min(1)
+  .refine(
+    (path) =>
+      !isAbsolute(path) &&
+      !/[:\\?#]/.test(path) &&
+      !path.split('/').includes('..') &&
+      !path.startsWith('/'),
+    { message: 'Expected a relative local asset path' },
+  );
 
 export function localPath(path) {
   return localAssetPath.parse(path);
@@ -38,77 +41,85 @@ const reservedManifestKeys = [
   'minimum_chrome_version',
 ];
 
-const manifestSchema = z.looseObject({
-  permissions: z.array(z.string()),
-  host_permissions: z.array(z.string()),
-  optional_permissions: z.array(z.string()),
-  optional_host_permissions: z.array(z.string()),
-}).superRefine((manifest, ctx) => {
-  for (const key of reservedManifestKeys) {
-    if (Object.hasOwn(manifest, key)) {
+const manifestSchema = z
+  .looseObject({
+    permissions: z.array(z.string()),
+    host_permissions: z.array(z.string()),
+    optional_permissions: z.array(z.string()),
+    optional_host_permissions: z.array(z.string()),
+  })
+  .superRefine((manifest, ctx) => {
+    for (const key of reservedManifestKeys) {
+      if (Object.hasOwn(manifest, key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `Use dedicated configuration for ${key}`,
+        });
+      }
+    }
+  });
+
+const contentScriptSchema = z
+  .looseObject({
+    entry: localAssetPath,
+    output: localAssetPath.refine(
+      (path) =>
+        path.endsWith('.js') &&
+        path !== 'background.js' &&
+        !path.startsWith('assets/'),
+      { message: 'Invalid content output' },
+    ),
+    matches: z.array(z.string()).min(1, 'Content script matches required'),
+  })
+  .superRefine((script, ctx) => {
+    if (Object.hasOwn(script, 'js')) {
       ctx.addIssue({
         code: 'custom',
-        path: [key],
-        message: 'Use dedicated configuration for ' + key,
+        path: ['js'],
+        message: 'Use output for the bundled content script',
       });
     }
-  }
-});
+  });
 
-const contentScriptSchema = z.looseObject({
-  entry: localAssetPath,
-  output: localAssetPath.refine(
-    (path) =>
-      path.endsWith('.js') &&
-      path !== 'background.js' &&
-      !path.startsWith('assets/'),
-    { message: 'Invalid content output' },
-  ),
-  matches: z.array(z.string()).min(1, 'Content script matches required'),
-}).superRefine((script, ctx) => {
-  if (Object.hasOwn(script, 'js')) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['js'],
-      message: 'Use output for the bundled content script',
-    });
-  }
-});
-
-export const extensionConfigSchema = z.looseObject({
-  popup: z.boolean(),
-  sidebar: z.boolean(),
-  settings: z.boolean(),
-  pageContextMenu: z.boolean(),
-  toolbarContextMenu: z.boolean(),
-  keyboardShortcuts: z.boolean(),
-  toolbarBadge: z.boolean(),
-  optionalPermissions: z.boolean(),
-  contentScript: z.boolean(),
-  example: z.boolean(),
-  minimumChromeVersion: z.string().regex(/^\d+$/, 'Invalid minimum Chrome version'),
-  manifest: manifestSchema,
-  contentScripts: z.array(contentScriptSchema),
-}).superRefine((config, ctx) => {
-  if (config.contentScript !== Boolean(config.contentScripts.length)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['contentScript'],
-      message: 'contentScript flag must match declared entries',
-    });
-  }
-  const outputs = new Set();
-  for (const [index, script] of config.contentScripts.entries()) {
-    if (outputs.has(script.output)) {
+export const extensionConfigSchema = z
+  .looseObject({
+    popup: z.boolean(),
+    sidebar: z.boolean(),
+    settings: z.boolean(),
+    pageContextMenu: z.boolean(),
+    toolbarContextMenu: z.boolean(),
+    keyboardShortcuts: z.boolean(),
+    toolbarBadge: z.boolean(),
+    optionalPermissions: z.boolean(),
+    contentScript: z.boolean(),
+    example: z.boolean(),
+    minimumChromeVersion: z
+      .string()
+      .regex(/^\d+$/, 'Invalid minimum Chrome version'),
+    manifest: manifestSchema,
+    contentScripts: z.array(contentScriptSchema),
+  })
+  .superRefine((config, ctx) => {
+    if (config.contentScript !== Boolean(config.contentScripts.length)) {
       ctx.addIssue({
         code: 'custom',
-        path: ['contentScripts', index, 'output'],
-        message: 'Invalid or duplicate content output: ' + script.output,
+        path: ['contentScript'],
+        message: 'contentScript flag must match declared entries',
       });
     }
-    outputs.add(script.output);
-  }
-});
+    const outputs = new Set();
+    for (const [index, script] of config.contentScripts.entries()) {
+      if (outputs.has(script.output)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['contentScripts', index, 'output'],
+          message: `Invalid or duplicate content output: ${script.output}`,
+        });
+      }
+      outputs.add(script.output);
+    }
+  });
 
 export async function loadConfig() {
   const config = JSON.parse(await readFile('extension.config.json', 'utf8'));
